@@ -12,6 +12,7 @@
 #include "stb_image.h"
 
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 namespace mealkit::ui {
