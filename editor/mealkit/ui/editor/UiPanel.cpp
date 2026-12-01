@@ -1,4 +1,5 @@
-#include "mealkit/editor/UiPanel.h"
+#include "mealkit/ui/editor/UiPanel.h"
+#include "mealkit/ui/editor/UiCheck.h"
 
 #include "mealkit/editor/FieldEditor.h"
 #include "mealkit/editor/Strings.h"
@@ -78,6 +79,18 @@ void UiPanel::collectBindingProblems(ui::System* gameUi, std::vector<std::string
     if (!gameUi) return;
     for (const ui::ScreenId id : gameUi->screens())
         for (const std::string& e : gameUi->info(id).errors) out.push_back(gameUi->info(id).path + ": " + e);
+}
+
+void UiPanel::addLiveService(live::Server& server, std::function<ui::System*()> gameUi) {
+    ui::addLiveService(server, std::move(gameUi));
+}
+
+int UiPanel::runCheck(const std::string& projectDir, const std::string& language) {
+    return runUiCheck(projectDir, language);
+}
+
+int UiPanel::runRender(const std::string& projectDir, const std::string& language, const std::string& uiFile, const std::string& pngPath) {
+    return runUiRender(projectDir, language, uiFile, pngPath);
 }
 
 } // namespace mealkit::editor

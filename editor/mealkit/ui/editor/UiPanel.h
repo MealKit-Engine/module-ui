@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mealkit/editor/Panel.h"
 #include "mealkit/ui/Ui.h"
 
 #include <functional>
@@ -11,16 +12,20 @@
 // view-model values and binding errors. The Designer takes the same values from a running game over the live connection (ui/ service).
 namespace mealkit::editor {
 
-class UiPanel {
+class UiPanel : public UiApi {
 public:
     // Opens the Designer, with one screen ("ui/menu.ui") or none (empty). false if no MkUI tool is installed
     using OpenFn = std::function<bool(const std::string& uiFile)>;
-    void setOpen(OpenFn open) { m_open = std::move(open); }
-    void refresh(); // reread the assets/ui file list (when a project opens, on asset changes)
+    void setOpen(OpenFn open) override { m_open = std::move(open); }
+    void refresh() override; // reread the assets/ui file list (when a project opens, on asset changes)
     // Inside the current ImGui window. gameUi: the play session's screens (nullptr while editing)
-    void draw(ui::System* gameUi);
+    void draw(ui::System* gameUi) override;
+    void addLiveService(live::Server& server, std::function<ui::System*()> gameUi) override;
     // Play-time binding errors (missing fields) of the game's open screens, for the editor's Problems list
-    static void collectBindingProblems(ui::System* gameUi, std::vector<std::string>& out);
+    void collectBindingProblems(ui::System* gameUi, std::vector<std::string>& out) override;
+
+    int runCheck(const std::string& projectDir, const std::string& language) override;
+    int runRender(const std::string& projectDir, const std::string& language, const std::string& uiFile, const std::string& pngPath) override;
 
 private:
     OpenFn m_open;

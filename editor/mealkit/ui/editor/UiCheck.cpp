@@ -1,4 +1,4 @@
-#include "mealkit/editor/UiCheck.h"
+#include "mealkit/ui/editor/UiCheck.h"
 
 #include "mealkit/loc/Strings.h"
 #include "mealkit/platform/Paths.h"
