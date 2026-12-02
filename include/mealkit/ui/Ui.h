@@ -84,6 +84,9 @@ public:
     // The mouse is over the UI / a widget has focus (the game doesn't receive that input)
     bool wantsMouse() const;
     bool wantsKeyboard() const;
+    // The text input being typed in: its text and character limit (false when none). The frontend hands it to the window,
+    // which on a device with no keyboard (Android) asks for the text in a dialog
+    bool editingText(std::string& value, u32& maxLength) const;
 
     // World-space UI (name tags, damage numbers): draws one template screen at a 3D position this frame (the game, in buildFrame).
     // The engine passes that frame's camera via setCamera after buildFrame, and render moves it to the screen position
