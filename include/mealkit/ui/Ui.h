@@ -105,6 +105,9 @@ public:
 
     // Diagnostics (editor [UI] panel, layout comparison checks)
     ScreenInfo info(ScreenId screen) const;
+    // A window pixel (input().mouseX/Y) as a point of the screen's board (reference units, top left of the board = 0), as laid out
+    // last frame: a free OS pointer for a screen that draws its own cursor (minigames). Unknown or closed screen: the pixel as is
+    Vec2 screenToBoard(ScreenId screen, f32 pixelX, f32 pixelY) const;
     std::vector<NodeBox> boxes(ScreenId screen) const;
     void setDraft(ScreenId screen, const std::string* text); // editor: unsaved .ui text instead of the file (nullptr = the file)
     void setPreviewState(ScreenId screen, i32 node, mkui::State state); // editor: a Document node shows this state (node < 0: none)

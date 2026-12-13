@@ -323,6 +323,11 @@ void System::layout(const render::Viewport& viewport) {
 }
 
 ScreenInfo System::info(ScreenId screen) const { return m->ui.info(screen); }
+Vec2 System::screenToBoard(ScreenId screen, f32 pixelX, f32 pixelY) const {
+    const ScreenInfo i = m->ui.info(screen);
+    if (!(i.scale > 0.0f)) return {pixelX, pixelY};
+    return {(pixelX - i.originX) / i.scale, (pixelY - i.originY) / i.scale};
+}
 std::vector<NodeBox> System::boxes(ScreenId screen) const { return m->ui.boxes(screen); }
 void System::setDraft(ScreenId screen, const std::string* text) { m->ui.setDraft(screen, text); }
 void System::setPreviewState(ScreenId screen, i32 node, mkui::State state) { m->ui.setPreviewState(screen, node, state); }
