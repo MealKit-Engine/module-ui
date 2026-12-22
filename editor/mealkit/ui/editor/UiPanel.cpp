@@ -2,6 +2,7 @@
 #include "mealkit/ui/editor/UiCheck.h"
 
 #include "mealkit/editor/FieldEditor.h"
+#include "mealkit/editor/ImGuiLayer.h"
 #include "mealkit/editor/Strings.h"
 #include "mealkit/platform/Paths.h"
 
@@ -45,8 +46,9 @@ void UiPanel::draw(ui::System* gameUi) {
         if (m_files.empty()) ImGui::TextDisabled("%s", tr("No screens in assets/ui yet (MkUI: Files > New screen)"));
         for (const std::string& f : m_files) {
             ImGui::PushID(f.c_str());
-            if (ImGui::SmallButton(tr("Open in MkUI"))) open(f);
+            if (iconButton(icon::kLaunch, tr("Open in MkUI"))) open(f);
             ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(f.c_str() + 3); // without "ui/"
             ImGui::PopID();
         }
@@ -67,7 +69,7 @@ void UiPanel::draw(ui::System* gameUi) {
         if (sectionHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
             for (const std::string& e : info.errors) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", e.c_str());
             if (vm.type) drawFieldsReadOnly(*vm.type, vm.data);
-            if (m_open && ImGui::SmallButton(tr("Open in MkUI"))) m_open(info.path);
+            if (m_open && iconButton(icon::kLaunch, tr("Open in MkUI"))) m_open(info.path);
         }
         ImGui::PopID();
     }
