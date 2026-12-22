@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mealkit::ui {
@@ -119,6 +120,7 @@ void pseudoize(const std::string& in, std::string& out) {
 struct EngineHost final : mkui::Host {
     render::Renderer* renderer = nullptr;
     const loc::Strings* strings = nullptr;
+    const input::Actions* actions = nullptr; // from the last update: "<action:name>" shows the player's own bindings
     u64 atlasUser = g_nextAtlasUser++;
 
     bool readFile(const std::string& assetPath, std::string& out) override {
@@ -144,6 +146,20 @@ struct EngineHost final : mkui::Host {
         if (!pseudo) return t;
         pseudoize(t, pseudoText);
         return pseudoText;
+    }
+    bool actionInputs(const std::string& action, std::string& inputs) override {
+        static constexpr const char* kKinds[] = {"Button", "Axis", "Axis2", "Delta", "Delta2"}; // input::ActionKind
+        if (!actions) return true; // a frontend without input: nothing bound
+        const i32 index = actionIndex(*actions, action);
+        if (index < 0) return false;
+        const input::Action& a = actions->binding(static_cast<u32>(index));
+        inputs = mkui::bindingInputs(kKinds[static_cast<size_t>(a.kind)], a.keys, a.mouse, a.pad, actions->lastDevice() == input::Device::Gamepad);
+        return true;
+    }
+    static i32 actionIndex(const input::Actions& actions, std::string_view name) {
+        for (u32 i = 0; i < actions.count(); ++i)
+            if (actions.id(i) == name) return static_cast<i32>(i);
+        return -1;
     }
     bool decodeImage(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) override {
         int w = 0, h = 0, channels = 0;
@@ -229,6 +245,9 @@ struct System::Impl {
     EngineHost host;
     ReflectBinder binder;
     mkui::System ui{host, binder};
+    f32 safe[4] = {}; // setSafeArea
+
+    mkui::Viewport viewportOf(const render::Viewport& v) const { return {v.x, v.y, v.width, v.height, {safe[0], safe[1], safe[2], safe[3]}}; }
 
     void takeAtlas() {
         if (!host.renderer || host.atlasUser == g_atlasUser) return;
@@ -267,9 +286,12 @@ void System::closeAll() { m->ui.closeAll(); }
 void System::bind(ScreenId screen, reflect::View viewModel) { m->ui.bind(screen, model(viewModel)); }
 void System::setScale(f32 uiScale) { m->ui.setScale(uiScale); }
 f32 System::scale() const { return m->ui.scale(); }
+void System::setSafeArea(f32 top, f32 right, f32 bottom, f32 left) { m->safe[0] = top, m->safe[1] = right, m->safe[2] = bottom, m->safe[3] = left; }
+void System::setSafeMargin(f32 share) { m->ui.setSafeMargin(share); }
 
 void System::update(const FrameInput& in, const render::Viewport& viewport, f64 dt) {
     m->takeAtlas();
+    m->host.actions = in.actions;
     mkui::FrameInput f;
     const Input* input = in.input;
     if (input && in.mouseAllowed) {
@@ -298,8 +320,9 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
         f.right = a.pressed("ui.right");
         f.confirm = a.pressed("ui.confirm");
         f.back = a.pressed("ui.back");
+        if (EngineHost::actionIndex(a, "ui.pick") >= 0) f.pick = a.pressed("ui.pick"); // optional: ui.confirm picks up what isn't a button too
     }
-    m->ui.update(f, {viewport.x, viewport.y, viewport.width, viewport.height}, dt);
+    m->ui.update(f, m->viewportOf(viewport), dt);
 }
 
 const std::vector<Action>& System::actions() const { return m->ui.actions(); }
@@ -319,7 +342,7 @@ void System::render(render::Renderer& renderer) {
 
 void System::layout(const render::Viewport& viewport) {
     m->takeAtlas();
-    m->ui.layout({viewport.x, viewport.y, viewport.width, viewport.height});
+    m->ui.layout(m->viewportOf(viewport));
 }
 
 ScreenInfo System::info(ScreenId screen) const { return m->ui.info(screen); }
