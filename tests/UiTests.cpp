@@ -21,6 +21,7 @@
 #include "mealkit/platform/Socket.h"
 #include "mealkit/core/Reflect.h"
 #include "mealkit/core/TextFormat.h"
+#include "mealkit/platform/Image.h"
 #include "mealkit/platform/Input.h"
 #include "mealkit/platform/Pack.h"
 #include "mealkit/platform/Paths.h"
@@ -340,6 +341,43 @@ TEST_CASE(ui, ui_image_field) {
     TEST_CHECK(sized.nodes.size() == 2 && sized.nodes[1].fontSizeField == "px");
     ui::Document bad;
     TEST_CHECK(!ui::parseDocument("board b 100 100\n  image a\n    flip sideways\n  end\nend\n", "ui/test.ui", bad));
+}
+#endif
+
+#if MEALKIT_TEST_UI
+
+// A mod's picture (platform/Paths.h setAssetOverlays) is drawn at the size of the one it replaces, whatever its own
+TEST_CASE(ui, ui_replaced_image) {
+    const std::string oldRoot = projectRoot(), dir = executableDirectory() + "/test_ui_replaced";
+    const std::vector<std::string> oldOverlays = assetOverlays();
+    for (const char* folder : {"/assets/ui", "/assets/textures", "/mod/textures"}) createDirectories(dir + folder);
+    const auto picture = [&](const std::string& name, u32 w, u32 h) {
+        Image image;
+        image.width = w, image.height = h;
+        image.rgba.assign(static_cast<size_t>(w) * h * 4, 200);
+        TEST_CHECK(savePng(dir + name, image));
+    };
+    picture("/assets/textures/p.png", 40, 30);
+    picture("/mod/textures/p.png", 333, 250);
+    picture("/mod/textures/new.png", 50, 20);
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/r.ui", "board r 400 400\n  image p\n    size hug hug\n    src textures/p.png\n  end\n"
+                                                     "  image n\n    size hug hug\n    src textures/new.png\n  end\nend\n"));
+    setProjectRoot(dir);
+    setAssetOverlays({dir + "/mod"});
+    {
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        const ui::ScreenId s = sys.open("ui/r.ui");
+        sys.layout({0, 0, 400, 400});
+        TEST_CHECK(sys.info(s).errors.empty());
+        for (const ui::NodeBox& b : sys.boxes(s)) {
+            if (b.name == "p") TEST_CHECK(b.w == 40.0f && b.h == 30.0f);
+            if (b.name == "n") TEST_CHECK(b.w == 50.0f && b.h == 20.0f);
+        }
+        TEST_CHECK(sys.boxes(s).size() >= 2);
+    }
+    setAssetOverlays(oldOverlays);
+    setProjectRoot(oldRoot);
 }
 #endif
 

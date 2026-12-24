@@ -45,8 +45,14 @@ bool originalSize(const std::string& png, u32& width, u32& height) {
     return false;
 }
 
-// Bilinear resize of straight-alpha RGBA, colour weighted by alpha so transparent pixels don't darken edges
+// Bilinear resize of straight-alpha RGBA, colour weighted by alpha so transparent pixels don't darken edges. Below half the size
+// it goes there by halves, so that every pixel counts
 std::vector<u8> resize(const u8* src, u32 sw, u32 sh, u32 dw, u32 dh) {
+    if (sw > dw * 2 || sh > dh * 2) {
+        const u32 hw = sw > dw * 2 ? (sw + 1) / 2 : sw, hh = sh > dh * 2 ? (sh + 1) / 2 : sh;
+        const std::vector<u8> half = resize(src, sw, sh, hw, hh);
+        return resize(half.data(), hw, hh, dw, dh);
+    }
     std::vector<u8> out(static_cast<size_t>(dw) * dh * 4);
     for (u32 y = 0; y < dh; ++y) {
         const float fy = std::clamp((static_cast<float>(y) + 0.5f) * sh / dh - 0.5f, 0.0f, static_cast<float>(sh - 1));
@@ -124,8 +130,12 @@ struct EngineHost final : mkui::Host {
     const input::Actions* actions = nullptr; // from the last update: "<action:name>" shows the player's own bindings
     u64 atlasUser = g_nextAtlasUser++;
 
+    // Of the file read last: the picture it replaces (platform/Paths.h replacedAssetFile), at whose size decodeImage gives it
+    std::string replaced;
+
     bool readFile(const std::string& assetPath, std::string& out) override {
         const std::string path = findAssetFile(assetPath);
+        replaced = replacedAssetFile(assetPath);
         return !path.empty() && readTextFile(path, out);
     }
     u64 fileTime(const std::string& assetPath) override {
@@ -163,6 +173,17 @@ struct EngineHost final : mkui::Host {
         return -1;
     }
     bool decodeImage(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) override {
+        if (!decodeOwn(bytes, width, height, rgba)) return false;
+        std::string before;
+        u32 rw = 0, rh = 0;
+        if (!replaced.empty() && readTextFile(replaced, before) && render::pictureSize(before, rw, rh) && (rw != width || rh != height)) {
+            rgba = resize(rgba.data(), width, height, rw, rh);
+            width = rw;
+            height = rh;
+        }
+        return true;
+    }
+    static bool decodeOwn(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) {
         // A picture the cook packed for sprites (compressedSprites) that the UI shows as well
         if (render::isCompressedSpriteFile(bytes)) return render::compressedSpritePixels(bytes, width, height, rgba);
         int w = 0, h = 0, channels = 0;
