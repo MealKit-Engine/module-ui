@@ -486,6 +486,79 @@ TEST_CASE(ui, ui_source) {
     TEST_CHECK(!ui::parseSource("board b 1 1\n  frame a\nend\n", bad, &error) && error.find("missing end") != std::string::npos);
     TEST_CHECK(!ui::parseSource("frame a\nend\n", bad, &error) && !ui::parseSource("board b 1 1\nend\nend\n", bad, &error));
 }
+
+MEALKIT_VIEWMODEL(TestTypingVm) {
+    MEALKIT_FIELD(std::string, name, {}, "Name");
+    MEALKIT_FIELD(std::string, note, {}, "Note");
+};
+
+// Input::presses to the text input: caret, selection, words, undo, Tab, and a whole new value (Android's dialog)
+TEST_CASE(ui, ui_text_keys) {
+    const std::string oldRoot = projectRoot();
+    const std::string dir = executableDirectory() + "/test_ui_typing";
+    createDirectories(dir + "/assets/ui");
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/typing.ui",
+                             "board typing 1000 500\n  navigation\n"
+                             "  text name\n    size 400 50\n    textInput name ok\n  end\n"
+                             "  text note\n    pos 0 100\n    size 400 50\n    textInput note ok\n  end\nend\n"));
+    setProjectRoot(dir);
+    {
+        const render::Viewport viewport{0, 0, 1000, 500};
+        TestTypingVm vm;
+        Input in;
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        const ui::ScreenId screen = sys.open("ui/typing.ui");
+        sys.bind(screen, vm);
+        sys.layout(viewport);
+        TEST_CHECK(sys.info(screen).errors.empty());
+        const auto frame = [&](auto&& keys) {
+            in.beginFrame();
+            keys();
+            sys.update({&in, nullptr}, viewport, 0.02);
+        };
+        const auto type = [&](const char* text) {
+            for (; *text; ++text) in.addText(static_cast<u32>(*text));
+        };
+        const auto press = [&](u8 vk) {
+            in.setKey(vk, true);
+            in.setKey(vk, false);
+        };
+        TEST_CHECK(sys.focusText(screen, "name"));
+        frame([&] { type("one two"); });
+        TEST_CHECK(vm.name == "one two");
+        frame([&] { press(key::Home), press(key::Delete); });
+        TEST_CHECK(vm.name == "ne two");
+        frame([&] { type("O"); }); // at the caret, not at the end
+        TEST_CHECK(vm.name == "One two");
+        frame([&] { in.setKey(key::Shift, true), press(key::End), in.setKey(key::Shift, false); });
+        frame([&] { type("K"); }); // over the selection
+        TEST_CHECK(vm.name == "OK");
+#if !defined(__APPLE__) // Cmd and Option there
+        frame([&] { in.setKey(key::Control, true), press('Z'), in.setKey(key::Control, false); });
+        TEST_CHECK(vm.name == "One two");
+        frame([&] { press(key::End); });
+        frame([&] { in.setKey(key::Control, true), press(key::Backspace), in.setKey(key::Control, false); });
+        TEST_CHECK(vm.name == "One ");
+#endif
+        frame([&] { // the caret at the start, as after a tap there
+            press(key::Home);
+        });
+        frame([&] {
+            in.setTextReplaces();
+            for (size_t i = 0; i < vm.name.size(); ++i) in.addText(8);
+            type("new");
+        });
+        TEST_CHECK(vm.name == "new");
+        frame([&] { press(key::Tab); });
+        if (!sys.editingText()) sys.focusText(screen, "note"); // Tab only moves the focus
+        frame([&] { type("b"); });
+        TEST_CHECK(vm.name == "new" && vm.note == "b");
+        in.beginFrame();
+        TEST_CHECK(in.presses().empty() && !in.textReplaces());
+    }
+    setProjectRoot(oldRoot);
+}
 #endif
 
 } // namespace

@@ -6,6 +6,8 @@
 #include "mealkit/loc/Strings.h"
 #include "mealkit/platform/Input.h"
 #include "mealkit/platform/Paths.h"
+#include "mealkit/platform/Speech.h"
+#include "mealkit/platform/Window.h"
 #include "mealkit/render/Renderer.h"
 #include "mealkit/render/Sprites.h"
 #include "mealkit/ui/Document.h"
@@ -13,9 +15,11 @@
 #include "stb_image.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,6 +91,8 @@ static_assert(sizeof(mkui::Quad) == sizeof(render::UiQuad) && offsetof(mkui::Qua
               "mkui::Quad must match render::UiQuad (drawn as is)");
 static_assert(mkui::kQuadShape == render::kUiShape && mkui::kQuadImage == render::kUiImage && mkui::kQuadGlyph == render::kUiGlyph &&
               mkui::kQuadShadow == render::kUiShadow && mkui::kQuadLinear == render::kUiLinear && mkui::kQuadRadial == render::kUiRadial);
+static_assert(mkui::kQuadInvert == render::kUiInvert && mkui::kQuadAdd == render::kUiAdd && mkui::kQuadMultiply == render::kUiMultiply &&
+              mkui::kQuadScreen == render::kUiScreen);
 static_assert(mkui::kAtlasSize == render::kUiAtlasSize);
 static_assert(mkui::rgba(1, 2, 3, 4) == render::rgba(1, 2, 3, 4));
 
@@ -172,6 +178,8 @@ struct EngineHost final : mkui::Host {
             if (actions.id(i) == name) return static_cast<i32>(i);
         return -1;
     }
+    bool clipboard(std::string& text) override { return clipboardText(text); }
+    void setClipboard(const std::string& text) override { setClipboardText(text); }
     bool decodeImage(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) override {
         if (!decodeOwn(bytes, width, height, rgba)) return false;
         std::string before;
@@ -253,6 +261,69 @@ EngineHost& engineHost() { // document reading outside ui::System (no renderer o
     return host;
 }
 
+// Minutes the computer's clock is ahead of UTC, now
+i32 clockOffsetMinutes() {
+    const std::time_t now = std::time(nullptr);
+    const std::tm* utc = std::gmtime(&now);
+    if (!utc) return 0;
+    std::tm t = *utc;
+    t.tm_isdst = -1; // as local time: what it is off by is the offset
+    const std::time_t back = std::mktime(&t);
+    return back == static_cast<std::time_t>(-1) ? 0 : static_cast<i32>((now - back) / 60);
+}
+
+// The keys of this frame that edit text, in order. Backspace alone comes as Input::backspaces
+void textKeysOf(const Input& input, std::vector<mkui::TextKey>& out) {
+    using Kind = mkui::TextKey::Kind;
+    out.clear();
+    for (const KeyPress& p : input.presses()) {
+        const auto add = [&](Kind kind) { out.push_back({kind, p.shift, p.word}); };
+        switch (p.vk) {
+        case key::Left: add(Kind::Left); break;
+        case key::Right: add(Kind::Right); break;
+        case key::Up: add(Kind::Up); break;
+        case key::Down: add(Kind::Down); break;
+        case key::Home: add(Kind::Home); break;
+        case key::End: add(Kind::End); break;
+        case key::Delete: add(Kind::Delete); break;
+        case key::Backspace:
+            if (p.word) add(Kind::Backspace);
+            break;
+        case 'A':
+            if (p.command) add(Kind::SelectAll);
+            break;
+        case 'C':
+            if (p.command) add(Kind::Copy);
+            break;
+        case 'X':
+            if (p.command) add(Kind::Cut);
+            break;
+        case 'V':
+            if (p.command) add(Kind::Paste);
+            break;
+        case 'Z':
+            if (p.command) add(p.shift ? Kind::Redo : Kind::Undo);
+            break;
+        case 'Y':
+            if (p.command) add(Kind::Redo);
+            break;
+        default: break;
+        }
+    }
+}
+
+// Whether the game uses Tab itself (a scoreboard): then it moves the focus only out of a text input
+bool bindsTab(const input::Actions& actions) {
+    for (u32 i = 0; i < actions.count(); ++i) {
+        const std::string& keys = actions.binding(i).keys;
+        for (size_t at = keys.find("Tab"); at != std::string::npos; at = keys.find("Tab", at + 3)) {
+            const auto letter = [&](size_t k) { return k < keys.size() && std::isalnum(static_cast<unsigned char>(keys[k])); };
+            if ((at == 0 || !letter(at - 1)) && !letter(at + 3)) return true;
+        }
+    }
+    return false;
+}
+
 mkui::Model model(reflect::View v) { return {v.type, const_cast<void*>(v.data)}; }
 
 } // namespace
@@ -270,6 +341,18 @@ struct System::Impl {
     ReflectBinder binder;
     mkui::System ui{host, binder};
     f32 safe[4] = {}; // setSafeArea
+    std::string language;                // of the locale set last
+    std::vector<mkui::TextKey> textKeys; // keeps its capacity
+    bool reads = false;                  // setScreenReader
+
+    void followLanguage() {
+        if (!host.strings || host.strings->language() == language) return;
+        language = host.strings->language();
+        mkui::Locale locale = mkui::localeOf(language);
+        locale.offsetMinutes = clockOffsetMinutes();
+        ui.setMirrored(locale.rightToLeft);
+        ui.setLocale(locale);
+    }
 
     mkui::Viewport viewportOf(const render::Viewport& v) const { return {v.x, v.y, v.width, v.height, {safe[0], safe[1], safe[2], safe[3]}}; }
 
@@ -310,11 +393,22 @@ void System::closeAll() { m->ui.closeAll(); }
 void System::bind(ScreenId screen, reflect::View viewModel) { m->ui.bind(screen, model(viewModel)); }
 void System::setScale(f32 uiScale) { m->ui.setScale(uiScale); }
 f32 System::scale() const { return m->ui.scale(); }
+void System::setTextScale(f32 scale) { m->ui.setTextScale(scale); }
+void System::setReducedMotion(bool on) { m->ui.setReducedMotion(on); }
+void System::setHighContrast(bool on) { m->ui.setHighContrast(on); }
+void System::setScreenReader(bool on) {
+    if (m->reads && !on) stopSpeaking();
+    m->reads = on;
+    m->ui.setScreenReader(on);
+}
+mkui::System& System::runtime() { return m->ui; }
+void System::toast(const std::string& uiPath, f64 seconds, reflect::View viewModel, i32 layer) { m->ui.toast(uiPath, seconds, model(viewModel), layer); }
 void System::setSafeArea(f32 top, f32 right, f32 bottom, f32 left) { m->safe[0] = top, m->safe[1] = right, m->safe[2] = bottom, m->safe[3] = left; }
 void System::setSafeMargin(f32 share) { m->ui.setSafeMargin(share); }
 
 void System::update(const FrameInput& in, const render::Viewport& viewport, f64 dt) {
     m->takeAtlas();
+    m->followLanguage();
     m->host.actions = in.actions;
     mkui::FrameInput f;
     const Input* input = in.input;
@@ -327,6 +421,7 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
         f.mouseMoved = input->mouseMoved();
         f.wheel = input->wheelDelta();
         f.touch = input->touch();
+        f.altPressed = input->mousePressed(MouseButton::Right);
     }
     if (input && in.keyboardAllowed) {
         f.typing = true;
@@ -334,6 +429,13 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
         f.backspaces = input->backspaces();
         f.enter = input->keyPressed(key::Enter);
         f.escape = input->keyPressed(key::Escape);
+        f.shift = input->keyDown(key::Shift);
+        textKeysOf(*input, m->textKeys);
+        f.textKeys = m->textKeys.data();
+        f.textKeyCount = static_cast<u32>(m->textKeys.size());
+        for (const KeyPress& p : input->presses())
+            if (p.vk == key::Tab && !p.command && !input->keyDown(key::Alt) && (m->ui.editingText() || !in.actions || !bindsTab(*in.actions)))
+                f.tab = p.shift ? -1 : 1;
     }
     if (in.actions && in.keyboardAllowed) {
         const input::Actions& a = *in.actions;
@@ -344,9 +446,29 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
         f.right = a.pressed("ui.right");
         f.confirm = a.pressed("ui.confirm");
         f.back = a.pressed("ui.back");
+        f.holdUp = a.down("ui.up");
+        f.holdDown = a.down("ui.down");
+        f.holdLeft = a.down("ui.left");
+        f.holdRight = a.down("ui.right");
         if (EngineHost::actionIndex(a, "ui.pick") >= 0) f.pick = a.pressed("ui.pick"); // optional: ui.confirm picks up what isn't a button too
+        if (EngineHost::actionIndex(a, "ui.stick") >= 0) { // optional
+            const Vec2 stick = a.axis2("ui.stick");
+            f.stickX = stick.x;
+            f.stickY = -stick.y; // y is down on the screen
+        }
+    }
+    if (f.typing && input->textReplaces() && m->ui.editingText()) { // a whole new value: one backspace takes the old one out
+        static constexpr mkui::TextKey kAll{mkui::TextKey::Kind::SelectAll, false, false};
+        mkui::FrameInput all;
+        all.typing = true;
+        all.textKeys = &kAll;
+        all.textKeyCount = 1;
+        m->ui.update(all, m->viewportOf(viewport), 0.0);
+        f.backspaces = 1;
     }
     m->ui.update(f, m->viewportOf(viewport), dt);
+    if (m->reads)
+        for (const mkui::Announcement& said : m->ui.announcements()) speak(said.text, said.now, m->language);
 }
 
 const std::vector<Action>& System::actions() const { return m->ui.actions(); }
@@ -357,6 +479,9 @@ bool System::editingText(std::string& value, u32& maxLength) const { return m->u
 void System::setCamera(const Mat4& viewProj) { m->ui.setCamera(&viewProj.m[0][0]); }
 void System::drawAt(ScreenId templateScreen, Vec3 p, reflect::View viewModel, bool clampToEdges) {
     m->ui.drawAt(templateScreen, p.x, p.y, p.z, model(viewModel), clampToEdges);
+}
+void System::drawAt(ScreenId templateScreen, Vec3 p, reflect::View viewModel, const TagOptions& options) {
+    m->ui.drawAt(templateScreen, p.x, p.y, p.z, model(viewModel), options);
 }
 
 void System::render(render::Renderer& renderer) {
