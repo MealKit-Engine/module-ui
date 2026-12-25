@@ -144,6 +144,7 @@ public:
     void setPreviewState(ScreenId screen, i32 node, mkui::State state); // editor: a Document node shows this state (node < 0: none)
     void moveFocus(ScreenId screen, int direction); // editor: one ui.* move (0 up, 1 down, 2 left, 3 right)
     void setFocusVisible(bool always); // preview: always show the focus indicator
+    void hideFor(u32 frames);          // the next render() calls draw nothing: a picture of the game without its UI (live ui/hide)
     u32 quadCount() const;             // rectangle count of the last render
     // Editor preview: string table text lengthened by about 40%, accented and bracketed ("[Sett~ ~~]" style) to find text that won't fit
     // translations (pseudo-localization). Rereads the open screens
@@ -167,7 +168,7 @@ private:
 
 // Live connection ui/ (MkUI Designer takes a running game's real view-model values): GET ui/screens lists open screens with the
 // bound view model type, GET ui/values?screen=ui/menu.ui gives that screen's view model as "path value" pairs (reflect::toText).
-// system() may return nullptr (editor not playing: 503)
+// POST ui/hide (frames=60) keeps the UI off the screen that long. system() may return nullptr (editor not playing: 503)
 void addLiveService(live::Server& server, std::function<System*()> system);
 
 } // namespace mealkit::ui

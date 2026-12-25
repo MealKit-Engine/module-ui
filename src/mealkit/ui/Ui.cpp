@@ -344,6 +344,7 @@ struct System::Impl {
     std::string language;                // of the locale set last
     std::vector<mkui::TextKey> textKeys; // keeps its capacity
     bool reads = false;                  // setScreenReader
+    u32 hiddenFrames = 0;                // hideFor
 
     void followLanguage() {
         if (!host.strings || host.strings->language() == language) return;
@@ -486,6 +487,7 @@ void System::drawAt(ScreenId templateScreen, Vec3 p, reflect::View viewModel, co
 
 void System::render(render::Renderer& renderer) {
     const std::vector<mkui::Quad>& quads = m->ui.render();
+    if (m->hiddenFrames && m->hiddenFrames--) return;
     renderer.drawUi(reinterpret_cast<const render::UiQuad*>(quads.data()), static_cast<u32>(quads.size()));
 }
 
@@ -505,6 +507,7 @@ void System::setDraft(ScreenId screen, const std::string* text) { m->ui.setDraft
 void System::setPreviewState(ScreenId screen, i32 node, mkui::State state) { m->ui.setPreviewState(screen, node, state); }
 void System::moveFocus(ScreenId screen, int direction) { m->ui.moveFocus(screen, direction); }
 void System::setFocusVisible(bool always) { m->ui.setFocusVisible(always); }
+void System::hideFor(u32 frames) { m->hiddenFrames = frames; }
 u32 System::quadCount() const { return m->ui.quadCount(); }
 void System::setPseudoText(bool on) {
     if (m->host.pseudo == on) return;
@@ -588,6 +591,11 @@ void addLiveService(live::Server& server, std::function<System*()> system) {
             }
             r.status = 404;
             r.body = "{\"ok\":false,\"error\":" + live::jsonString("no open screen " + path + " with a view model") + "}";
+            return r;
+        }
+        if (req.method == "POST" && req.path == "hide") {
+            ui->hideFor(static_cast<u32>(std::clamp(std::atoi(queryValue(req.body, "frames").c_str()), 0, 600)));
+            r.body = "{\"ok\":true}";
             return r;
         }
         r.status = 404;
