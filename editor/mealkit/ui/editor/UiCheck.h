@@ -7,7 +7,7 @@
 // by id at board size and scale 1. Tolerance is 0.5 logical pixels; for text nodes, due to font shaping differences, the larger of kTextTolerance and
 // kTextToleranceRatio of the width (Penpot itself measures text width 1~2 pixels differently on every export).
 // Text with bindings ({field}), nodes inside lists, and nodes invisible in the engine (visible binding) are skipped.
-//   MealKitEditor.exe --project <folder> --ui-check   → a "UI-CHECK ..." line per screen, exit code 2 on differences
+//   MkEditor.exe --project <folder> --ui-check   → a "UI-CHECK ..." line per screen, exit code 2 on differences
 namespace mealkit::editor {
 
 inline constexpr float kBoxTolerance = 0.5f;
@@ -19,7 +19,7 @@ int runUiCheck(const std::string& projectDir, const std::string& language);
 
 // For pixel comparison (secondary check): draws just one screen (assets-relative "ui/x.ui") in a window half the board size and saves a PNG.
 // Compared with art/ui/preview/<screen>.png exported by the plugin at the same scale using tools\compare_images.ps1 (check.ps1)
-//   MealKitEditor.exe --project <folder> --ui-render ui/x.ui out.png [--lang en]
+//   MkEditor.exe --project <folder> --ui-render ui/x.ui out.png [--lang en]
 int runUiRender(const std::string& projectDir, const std::string& language, const std::string& uiFile, const std::string& pngPath);
 
 } // namespace mealkit::editor
