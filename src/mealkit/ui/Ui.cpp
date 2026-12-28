@@ -93,12 +93,17 @@ static_assert(mkui::kQuadShape == render::kUiShape && mkui::kQuadImage == render
               mkui::kQuadShadow == render::kUiShadow && mkui::kQuadLinear == render::kUiLinear && mkui::kQuadRadial == render::kUiRadial);
 static_assert(mkui::kQuadInvert == render::kUiInvert && mkui::kQuadAdd == render::kUiAdd && mkui::kQuadMultiply == render::kUiMultiply &&
               mkui::kQuadScreen == render::kUiScreen);
+static_assert(mkui::kQuadBackdrop == render::kUiBackdrop && mkui::kQuadLayer == render::kUiLayer && mkui::kQuadLayerEnd == render::kUiLayerEnd);
 static_assert(mkui::kAtlasSize == render::kUiAtlasSize);
+static_assert(static_cast<u8>(mkui::DeviceClass::Desktop) == static_cast<u8>(DeviceKind::Desktop) && static_cast<u8>(mkui::DeviceClass::Phone) == static_cast<u8>(DeviceKind::Phone) &&
+              static_cast<u8>(mkui::DeviceClass::Tablet) == static_cast<u8>(DeviceKind::Tablet) && static_cast<u8>(mkui::DeviceClass::Handheld) == static_cast<u8>(DeviceKind::Handheld) &&
+              static_cast<u8>(mkui::DeviceClass::Tv) == static_cast<u8>(DeviceKind::Tv) && static_cast<u8>(mkui::DeviceClass::Headset) == static_cast<u8>(DeviceKind::Headset));
 static_assert(mkui::rgba(1, 2, 3, 4) == render::rgba(1, 2, 3, 4));
 
 // The renderer has one pair of UI atlases, but each System packs its own glyphs from the corner. Only the System in use may
 // write them (the editor's [UI] preview, then a play session, then the preview again): the next one rebakes when it takes over.
 u64 g_atlasUser = 0;
+u32 g_atlasPages[2] = {1, 1}; // written to so far: glyphs, images
 u64 g_nextAtlasUser = 1;
 
 // Pseudo-localization (editor preview): ASCII letters become accented look-alikes, {fields} and <n> span tags stay, about 40% more
@@ -208,9 +213,13 @@ struct EngineHost final : mkui::Host {
         stbi_image_free(pixels);
         return true;
     }
+    u32 atlasPages(mkui::AtlasKind) override { return renderer ? renderer->uiAtlasPages() : 1; }
+    bool drawsLayers() override { return true; }
     void uploadAtlas(mkui::AtlasKind atlas, u32 x, u32 y, u32 w, u32 h, const u8* pixels) override {
-        if (renderer && atlasUser == g_atlasUser)
-            renderer->updateUiAtlas(atlas == mkui::AtlasKind::Glyphs ? render::UiAtlas::Glyphs : render::UiAtlas::Images, x, y, w, h, pixels);
+        if (!renderer || atlasUser != g_atlasUser) return;
+        u32& pages = g_atlasPages[atlas == mkui::AtlasKind::Glyphs ? 0 : 1];
+        pages = std::max(pages, x / mkui::kAtlasSize + 1); // page p comes with p atlas widths added to x
+        renderer->updateUiAtlas(atlas == mkui::AtlasKind::Glyphs ? render::UiAtlas::Glyphs : render::UiAtlas::Images, x, y, w, h, pixels);
     }
 };
 
@@ -345,6 +354,10 @@ struct System::Impl {
     std::vector<mkui::TextKey> textKeys; // keeps its capacity
     bool reads = false;                  // setScreenReader
     u32 hiddenFrames = 0;                // hideFor
+    f32 dpi = 96.0f;                     // the window's, or setDisplay
+    mkui::DeviceClass device = mkui::DeviceClass::Desktop;
+    bool displaySet = false;
+    std::vector<mkui::FrameInput::Finger> fingers;
 
     void followLanguage() {
         if (!host.strings || host.strings->language() == language) return;
@@ -355,7 +368,7 @@ struct System::Impl {
         ui.setLocale(locale);
     }
 
-    mkui::Viewport viewportOf(const render::Viewport& v) const { return {v.x, v.y, v.width, v.height, {safe[0], safe[1], safe[2], safe[3]}}; }
+    mkui::Viewport viewportOf(const render::Viewport& v) const { return {v.x, v.y, v.width, v.height, {safe[0], safe[1], safe[2], safe[3]}, dpi, device}; }
 
     void takeAtlas() {
         if (!host.renderer || host.atlasUser == g_atlasUser) return;
@@ -368,8 +381,11 @@ struct System::Impl {
     static void clearAtlases(render::Renderer& renderer) {
         if (g_atlasUser == 0) return; // nothing written yet
         const std::vector<u8> zeros(static_cast<size_t>(render::kUiAtlasSize) * render::kUiAtlasSize * 4);
-        renderer.updateUiAtlas(render::UiAtlas::Glyphs, 0, 0, render::kUiAtlasSize, render::kUiAtlasSize, zeros.data());
-        renderer.updateUiAtlas(render::UiAtlas::Images, 0, 0, render::kUiAtlasSize, render::kUiAtlasSize, zeros.data());
+        const u32 most = renderer.uiAtlasPages(); // the renderer may be another one than before
+        for (u32 page = 0; page < std::min(g_atlasPages[0], most); ++page)
+            renderer.updateUiAtlas(render::UiAtlas::Glyphs, page * render::kUiAtlasSize, 0, render::kUiAtlasSize, render::kUiAtlasSize, zeros.data());
+        for (u32 page = 0; page < std::min(g_atlasPages[1], most); ++page)
+            renderer.updateUiAtlas(render::UiAtlas::Images, page * render::kUiAtlasSize, 0, render::kUiAtlasSize, render::kUiAtlasSize, zeros.data());
     }
 };
 
@@ -405,6 +421,7 @@ void System::setScreenReader(bool on) {
 mkui::System& System::runtime() { return m->ui; }
 void System::toast(const std::string& uiPath, f64 seconds, reflect::View viewModel, i32 layer) { m->ui.toast(uiPath, seconds, model(viewModel), layer); }
 void System::setSafeArea(f32 top, f32 right, f32 bottom, f32 left) { m->safe[0] = top, m->safe[1] = right, m->safe[2] = bottom, m->safe[3] = left; }
+void System::setDisplay(f32 dpi, mkui::DeviceClass device) { m->dpi = dpi, m->device = device, m->displaySet = true; }
 void System::setSafeMargin(f32 share) { m->ui.setSafeMargin(share); }
 
 void System::update(const FrameInput& in, const render::Viewport& viewport, f64 dt) {
@@ -413,6 +430,7 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
     m->host.actions = in.actions;
     mkui::FrameInput f;
     const Input* input = in.input;
+    if (input && !m->displaySet) m->dpi = input->dpi(), m->device = static_cast<mkui::DeviceClass>(input->device());
     if (input && in.mouseAllowed) {
         f.mouse = true;
         f.mouseX = input->mouseX();
@@ -423,6 +441,10 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
         f.wheel = input->wheelDelta();
         f.touch = input->touch();
         f.altPressed = input->mousePressed(MouseButton::Right);
+        m->fingers.clear();
+        for (const Finger& finger : input->fingers()) m->fingers.push_back({finger.id, finger.x, finger.y});
+        f.fingers = m->fingers.data();
+        f.fingerCount = static_cast<u32>(m->fingers.size());
     }
     if (input && in.keyboardAllowed) {
         f.typing = true;
@@ -474,6 +496,7 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
 
 const std::vector<Action>& System::actions() const { return m->ui.actions(); }
 bool System::wantsMouse() const { return m->ui.wantsMouse(); }
+bool System::wantsFinger(u32 id) const { return m->ui.wantsFinger(id); }
 bool System::wantsKeyboard() const { return m->ui.wantsKeyboard(); }
 bool System::editingText(std::string& value, u32& maxLength) const { return m->ui.editingText(value, maxLength); }
 

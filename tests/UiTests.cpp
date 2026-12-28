@@ -192,6 +192,68 @@ TEST_CASE(ui, ui_layout) {
 #endif
 
 #if MEALKIT_TEST_UI
+// What the window reports reaches "at dpi" and "at device" lines, and every finger presses a widget of its own
+TEST_CASE(ui, ui_device_and_fingers) {
+    const std::string oldRoot = projectRoot();
+    const std::string dir = executableDirectory() + "/test_ui_device";
+    createDirectories(dir + "/assets/ui");
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/touch.ui",
+                             "board touch 1000 500\n  frame left\n    size 100 100\n    button left.press\n    at device phone size 200 100\n    at dpi >= 300 at width < 400 size 200 150\n  end\n"
+                             "  frame right\n    pos 800 0\n    size 100 100\n    button right.press\n  end\nend\n"));
+    setProjectRoot(dir);
+    {
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        const ui::ScreenId screen = sys.open("ui/touch.ui");
+        TestUiVm vm; // a screen shows once it has a view model
+        sys.bind(screen, vm);
+        const auto left = [&] {
+            for (const ui::NodeBox& b : sys.boxes(screen))
+                if (b.name == "left") return b;
+            return ui::NodeBox{};
+        };
+        Input input;
+        const auto frame = [&] {
+            ui::FrameInput in;
+            in.input = &input;
+            sys.update(in, {0, 0, 1000, 500}, 1.0 / 60.0);
+            sys.layout({0, 0, 1000, 500});
+        };
+        frame();
+        TEST_CHECK(sys.info(screen).errors.empty() && left().w == 100.0f && left().h == 100.0f);
+        input.setDisplay(160.0f, DeviceKind::Phone);
+        frame();
+        TEST_CHECK(left().w == 200.0f && left().h == 100.0f);
+        input.setDisplay(400.0f, DeviceKind::Phone); // 1000 pixels are 240 at 96 dpi
+        frame();
+        TEST_CHECK(left().h == 150.0f);
+        sys.setDisplay(96.0f, mkui::DeviceClass::Headset); // the game knows better
+        frame();
+        TEST_CHECK(left().w == 100.0f);
+
+        input.setTouch(true);
+        input.setMousePosition(50, 50);
+        input.setMouse(MouseButton::Left, true);
+        input.setFinger(7, 850, 50);
+        input.setFinger(9, 500, 400);
+        frame();
+        TEST_CHECK(sys.wantsFinger(7) && !sys.wantsFinger(9));
+        input.beginFrame();
+        input.setMouse(MouseButton::Left, false);
+        input.liftFinger(7);
+        input.liftFinger(9);
+        bool l = false, r = false;
+        const auto collect = [&] {
+            for (const ui::Action& a : sys.actions()) l |= a.name == "left.press", r |= a.name == "right.press";
+        };
+        collect(); // the press may come when they go down or when they let go
+        frame();
+        collect();
+        TEST_CHECK(l && r && !sys.wantsFinger(7));
+    }
+    setProjectRoot(oldRoot);
+}
+
 // Editor "Make component": a frame moved into ui/components/<name>.ui + use lays out exactly as before (in a layout and free)
 TEST_CASE(ui, ui_extract_component) {
     const std::string oldRoot = projectRoot();
