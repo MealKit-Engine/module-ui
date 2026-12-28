@@ -438,6 +438,20 @@ TEST_CASE(ui, ui_replaced_image) {
         }
         TEST_CHECK(sys.boxes(s).size() >= 2);
     }
+    { // In the background the places have those sizes before a picture is there, and closing the system waits for the jobs
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        sys.setImageStreaming(true);
+        sys.preload("ui/r.ui");
+        TEST_CHECK(sys.imagesLoading() == 2);
+        const ui::ScreenId s = sys.open("ui/r.ui");
+        sys.layout({0, 0, 400, 400});
+        TEST_CHECK(sys.imagesLoading() == 2); // the same two, not again
+        for (const ui::NodeBox& b : sys.boxes(s)) {
+            if (b.name == "p") TEST_CHECK(b.w == 40.0f && b.h == 30.0f);
+            if (b.name == "n") TEST_CHECK(b.w == 50.0f && b.h == 20.0f);
+        }
+    }
     setAssetOverlays(oldOverlays);
     setProjectRoot(oldRoot);
 }
