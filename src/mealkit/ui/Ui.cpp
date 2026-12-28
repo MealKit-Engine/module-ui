@@ -2,6 +2,7 @@
 
 #include "mealkit/core/Log.h"
 #include "mealkit/input/Actions.h"
+#include "mealkit/jobs/Jobs.h"
 #include "mealkit/live/Server.h"
 #include "mealkit/loc/Strings.h"
 #include "mealkit/platform/Input.h"
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -185,16 +187,47 @@ struct EngineHost final : mkui::Host {
     }
     bool clipboard(std::string& text) override { return clipboardText(text); }
     void setClipboard(const std::string& text) override { setClipboardText(text); }
-    bool decodeImage(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) override {
+    bool decodeImage(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) override { return decodeFor(replaced, bytes, width, height, rgba); }
+    // Any thread. before: the file of the picture this one replaces, or nothing
+    static bool decodeFor(const std::string& before, const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) {
         if (!decodeOwn(bytes, width, height, rgba)) return false;
-        std::string before;
         u32 rw = 0, rh = 0;
-        if (!replaced.empty() && readTextFile(replaced, before) && render::pictureSize(before, rw, rh) && (rw != width || rh != height)) {
+        if (!before.empty() && sizeOf(before, rw, rh) && (rw != width || rh != height)) {
             rgba = resize(rgba.data(), width, height, rw, rh);
             width = rw;
             height = rh;
         }
         return true;
+    }
+    static bool sizeOf(const std::string& file, u32& width, u32& height) {
+        constexpr size_t kHeader = 4096; // the cook writes the original size right after a PNG's first chunk
+        std::string start;
+        return !file.empty() && readFileStart(file, kHeader, start) && render::pictureSize(start, width, height);
+    }
+
+    // Pictures that load beside the game. A pool of its own share, so that it is there until the last of them is over
+    std::deque<jobs::Task> tasks;
+    bool pool = false;
+    bool runJob(std::function<void()> job) override {
+        if (!pool) jobs::acquire();
+        pool = true;
+        std::erase_if(tasks, [](const jobs::Task& t) { return t.isReady(); });
+        if (jobs::workerCount() == 0) return false; // the browser: one at a time, in render()
+        tasks.push_back(jobs::run(std::move(job)));
+        return true;
+    }
+    ~EngineHost() override {
+        tasks.clear(); // waits for them
+        if (pool) jobs::release();
+    }
+    bool loadImage(const std::string& assetPath, u32& width, u32& height, std::vector<u8>& rgba) override {
+        const std::string path = findAssetFile(assetPath);
+        std::string bytes;
+        return !path.empty() && readTextFile(path, bytes) && decodeFor(replacedAssetFile(assetPath), bytes, width, height, rgba);
+    }
+    bool imageSize(const std::string& assetPath, u32& width, u32& height) override {
+        const std::string before = replacedAssetFile(assetPath);
+        return sizeOf(before.empty() ? findAssetFile(assetPath) : before, width, height);
     }
     static bool decodeOwn(const std::string& bytes, u32& width, u32& height, std::vector<u8>& rgba) {
         // A picture the cook packed for sprites (compressedSprites) that the UI shows as well
@@ -402,6 +435,10 @@ void System::init(render::Renderer* renderer, const loc::Strings* strings) {
     m->ui.reload();
 }
 
+void System::setImageStreaming(bool on, f32 budgetMs) { m->ui.setImageStreaming(on, budgetMs); }
+void System::preloadImage(const std::string& assetPath) { m->ui.preloadImage(assetPath); }
+void System::preload(const std::string& uiPath) { m->ui.preload(uiPath); }
+u32 System::imagesLoading() const { return m->ui.imagesLoading(); }
 ScreenId System::open(const std::string& uiPath, i32 layer) { return m->ui.open(uiPath, layer); }
 ScreenId System::openWorld(const std::string& uiPath) { return m->ui.openWorld(uiPath); }
 void System::close(ScreenId screen) { m->ui.close(screen); }

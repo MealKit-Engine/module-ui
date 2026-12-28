@@ -65,6 +65,14 @@ public:
     // Renderer (where to upload atlases; layout only if absent), string table (text keys)
     void init(render::Renderer* renderer, const loc::Strings* strings);
 
+    // Pictures load on the job workers and are uploaded within budgetMs a frame (mkui/Ui.h has the rules: a picture that isn't there yet leaves its place
+    // empty, one that is on the screen never goes away for another). The game exe turns it on (project setting uiImageStreaming), the editor doesn't.
+    // preload: ahead of their use, all that a .ui file names or one picture, for a loading screen that waits until imagesLoading() is 0
+    void setImageStreaming(bool on, f32 budgetMs = 2.0f);
+    void preload(const std::string& uiPath);
+    void preloadImage(const std::string& assetPath);
+    u32 imagesLoading() const;
+
     // Open/close screens. Screens with a larger layer draw on top and receive input first
     ScreenId open(const std::string& uiPath, i32 layer = 0);
     // Template for world-space UI (one name tag): not drawn as a screen, only via drawAt, receives no input
