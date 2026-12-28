@@ -90,6 +90,9 @@ public:
     // nodes keep out of both. The game sets them (the platform layer doesn't ask the device yet)
     void setSafeArea(f32 top, f32 right, f32 bottom, f32 left);
     void setSafeMargin(f32 share);
+    // What "at dpi", "at width", "at height" and "at device" lines look at. Without this call it is what the window reports (Input::dpi, Input::device);
+    // a game in a headset or on a television it knows of says so here
+    void setDisplay(f32 dpi, mkui::DeviceClass device);
 
     // The engine every frame: input → state/actions (before game update). viewport is the screen area (pixels) to draw UI in
     void update(const FrameInput& in, const render::Viewport& viewport, f64 dt);
@@ -97,6 +100,7 @@ public:
     const std::vector<Action>& actions() const;
     // The mouse is over the UI / a widget has focus (the game doesn't receive that input)
     bool wantsMouse() const;
+    bool wantsFinger(u32 id) const; // one of Input::fingers is on a widget
     bool wantsKeyboard() const;
     // The text input being typed in: its text and character limit (false when none). The frontend hands it to the window,
     // which on a device with no keyboard (Android) asks for the text in a dialog
@@ -125,7 +129,7 @@ public:
 
     // The mkui runtime itself, for what has no name here: popups, scrolling to a node, state machines, "local" values, players sharing a
     // display, the access tree, frame statistics (mkui/Ui.h). update() and render() stay this class's.
-    // The renderer draws no world panels (mkui drawPanel) and no "backdropBlur" yet
+    // The renderer draws no world panels (mkui drawPanel) yet
     mkui::System& runtime();
 
     // Lays out and draws (after 3D, before debug UI). Inside a renderer frame
