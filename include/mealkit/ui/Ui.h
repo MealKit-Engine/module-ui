@@ -94,6 +94,10 @@ public:
     void setReducedMotion(bool on);
     void setHighContrast(bool on);
     void setScreenReader(bool on);
+    void setSpeechRate(f32 rate); // 0.5 to 3 times the usual speed
+    // Something the voice should say that no widget shows, or not for long ("Mina joined"). Nothing while the screen reader is off.
+    // now: cuts off what is being said
+    void say(const std::string& text, bool now = false);
     // Pixels a notch or system bars cover at the edges, and the share of the screen a TV may cut on each side (0 to 0.2): "safeArea"
     // nodes keep out of both. The game sets them (the platform layer doesn't ask the device yet)
     void setSafeArea(f32 top, f32 right, f32 bottom, f32 left);
