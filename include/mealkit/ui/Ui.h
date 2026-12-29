@@ -104,12 +104,18 @@ public:
 
     // The engine every frame: input → state/actions (before game update). viewport is the screen area (pixels) to draw UI in
     void update(const FrameInput& in, const render::Viewport& viewport, f64 dt);
+    // Several players on this PC (at most 4): the first has the mouse, the keyboard and what they type, the others only their ui.* actions.
+    // A screen given to nobody listens to all of them; Action::player says who pressed
+    void update(const FrameInput* players, u32 count, const render::Viewport& viewport, f64 dt);
+    // This screen is one player's (local index, -1: everyone's) and is laid out in a part of the window (nullptr: all of it): a HUD per view
+    void setPlayer(ScreenId screen, i32 localPlayer, const render::Viewport* part = nullptr);
     // Actions fired this frame (until the next update)
     const std::vector<Action>& actions() const;
     // The mouse is over the UI / a widget has focus (the game doesn't receive that input)
     bool wantsMouse() const;
     bool wantsFinger(u32 id) const; // one of Input::fingers is on a widget
     bool wantsKeyboard() const;
+    bool wantsKeyboard(u32 localPlayer) const; // a screen has this player's keys or gamepad; the others play on
     // The text input being typed in: its text and character limit (false when none). The frontend hands it to the window,
     // which on a device with no keyboard (Android) asks for the text in a dialog
     bool editingText(std::string& value, u32& maxLength) const;
@@ -117,6 +123,9 @@ public:
     // World-space UI (name tags, damage numbers): draws one template screen at a 3D position this frame (the game, in buildFrame).
     // The engine passes that frame's camera via setCamera after buildFrame, and render moves it to the screen position
     void setCamera(const Mat4& viewProj);
+    // Split screen: every view's camera and part of the window. The engine says whose tags follow (setTagView) before it asks the game for that view
+    void setCamera(u32 view, const Mat4& viewProj, const render::Viewport& part);
+    void setTagView(u32 view);
     void drawAt(ScreenId templateScreen, Vec3 worldPosition, reflect::View viewModel, bool clampToEdges = false);
     template <class Vm>
     void drawAt(ScreenId templateScreen, Vec3 worldPosition, const Vm& viewModel, bool clampToEdges = false) {
