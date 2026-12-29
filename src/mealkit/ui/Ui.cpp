@@ -461,11 +461,40 @@ void System::setSafeArea(f32 top, f32 right, f32 bottom, f32 left) { m->safe[0] 
 void System::setDisplay(f32 dpi, mkui::DeviceClass device) { m->dpi = dpi, m->device = device, m->displaySet = true; }
 void System::setSafeMargin(f32 share) { m->ui.setSafeMargin(share); }
 
-void System::update(const FrameInput& in, const render::Viewport& viewport, f64 dt) {
+// Moves and presses of ui.* actions
+static void navigationOf(const input::Actions& a, mkui::FrameInput& f) {
+    f.navigation = true;
+    f.up = a.pressed("ui.up");
+    f.down = a.pressed("ui.down");
+    f.left = a.pressed("ui.left");
+    f.right = a.pressed("ui.right");
+    f.confirm = a.pressed("ui.confirm");
+    f.back = a.pressed("ui.back");
+    f.holdUp = a.down("ui.up");
+    f.holdDown = a.down("ui.down");
+    f.holdLeft = a.down("ui.left");
+    f.holdRight = a.down("ui.right");
+    if (EngineHost::actionIndex(a, "ui.pick") >= 0) f.pick = a.pressed("ui.pick"); // optional: ui.confirm picks up what isn't a button too
+    if (EngineHost::actionIndex(a, "ui.stick") >= 0) { // optional
+        const Vec2 stick = a.axis2("ui.stick");
+        f.stickX = stick.x;
+        f.stickY = -stick.y; // y is down on the screen
+    }
+}
+
+void System::update(const FrameInput& in, const render::Viewport& viewport, f64 dt) { update(&in, 1, viewport, dt); }
+
+void System::update(const FrameInput* players, u32 count, const render::Viewport& viewport, f64 dt) {
+    static const FrameInput kNobody;
+    if (!players || count == 0) players = &kNobody, count = 1;
+    const FrameInput& in = players[0];
+    constexpr u32 kMaxPlayers = 4;
+    count = std::min(count, kMaxPlayers);
+    mkui::FrameInput all[kMaxPlayers];
     m->takeAtlas();
     m->followLanguage();
     m->host.actions = in.actions;
-    mkui::FrameInput f;
+    mkui::FrameInput& f = all[0];
     const Input* input = in.input;
     if (input && !m->displaySet) m->dpi = input->dpi(), m->device = static_cast<mkui::DeviceClass>(input->device());
     if (input && in.mouseAllowed) {
@@ -497,36 +526,18 @@ void System::update(const FrameInput& in, const render::Viewport& viewport, f64 
             if (p.vk == key::Tab && !p.command && !input->keyDown(key::Alt) && (m->ui.editingText() || !in.actions || !bindsTab(*in.actions)))
                 f.tab = p.shift ? -1 : 1;
     }
-    if (in.actions && in.keyboardAllowed) {
-        const input::Actions& a = *in.actions;
-        f.navigation = true;
-        f.up = a.pressed("ui.up");
-        f.down = a.pressed("ui.down");
-        f.left = a.pressed("ui.left");
-        f.right = a.pressed("ui.right");
-        f.confirm = a.pressed("ui.confirm");
-        f.back = a.pressed("ui.back");
-        f.holdUp = a.down("ui.up");
-        f.holdDown = a.down("ui.down");
-        f.holdLeft = a.down("ui.left");
-        f.holdRight = a.down("ui.right");
-        if (EngineHost::actionIndex(a, "ui.pick") >= 0) f.pick = a.pressed("ui.pick"); // optional: ui.confirm picks up what isn't a button too
-        if (EngineHost::actionIndex(a, "ui.stick") >= 0) { // optional
-            const Vec2 stick = a.axis2("ui.stick");
-            f.stickX = stick.x;
-            f.stickY = -stick.y; // y is down on the screen
-        }
-    }
+    for (u32 p = 0; p < count; ++p)
+        if (players[p].actions && players[p].keyboardAllowed) navigationOf(*players[p].actions, all[p]);
     if (f.typing && input->textReplaces() && m->ui.editingText()) { // a whole new value: one backspace takes the old one out
         static constexpr mkui::TextKey kAll{mkui::TextKey::Kind::SelectAll, false, false};
-        mkui::FrameInput all;
-        all.typing = true;
-        all.textKeys = &kAll;
-        all.textKeyCount = 1;
-        m->ui.update(all, m->viewportOf(viewport), 0.0);
+        mkui::FrameInput select;
+        select.typing = true;
+        select.textKeys = &kAll;
+        select.textKeyCount = 1;
+        m->ui.update(select, m->viewportOf(viewport), 0.0);
         f.backspaces = 1;
     }
-    m->ui.update(f, m->viewportOf(viewport), dt);
+    m->ui.update(all, count, m->viewportOf(viewport), dt);
     if (m->reads)
         for (const mkui::Announcement& said : m->ui.announcements()) speak(said.text, said.now, m->language);
 }
@@ -535,9 +546,20 @@ const std::vector<Action>& System::actions() const { return m->ui.actions(); }
 bool System::wantsMouse() const { return m->ui.wantsMouse(); }
 bool System::wantsFinger(u32 id) const { return m->ui.wantsFinger(id); }
 bool System::wantsKeyboard() const { return m->ui.wantsKeyboard(); }
+bool System::wantsKeyboard(u32 localPlayer) const { return m->ui.wantsKeyboard(localPlayer); }
 bool System::editingText(std::string& value, u32& maxLength) const { return m->ui.editingText(value, maxLength); }
 
 void System::setCamera(const Mat4& viewProj) { m->ui.setCamera(&viewProj.m[0][0]); }
+void System::setCamera(u32 view, const Mat4& viewProj, const render::Viewport& part) {
+    const mkui::Viewport p = m->viewportOf(part);
+    m->ui.setCamera(view, &viewProj.m[0][0], &p);
+}
+void System::setTagView(u32 view) { m->ui.setTagView(view); }
+void System::setPlayer(ScreenId screen, i32 localPlayer, const render::Viewport* part) {
+    if (!part) return m->ui.setPlayer(screen, localPlayer);
+    const mkui::Viewport p = m->viewportOf(*part);
+    m->ui.setPlayer(screen, localPlayer, &p);
+}
 void System::drawAt(ScreenId templateScreen, Vec3 p, reflect::View viewModel, bool clampToEdges) {
     m->ui.drawAt(templateScreen, p.x, p.y, p.z, model(viewModel), clampToEdges);
 }
