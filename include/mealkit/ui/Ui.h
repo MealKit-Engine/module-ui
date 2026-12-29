@@ -157,6 +157,7 @@ public:
     void moveFocus(ScreenId screen, int direction); // editor: one ui.* move (0 up, 1 down, 2 left, 3 right)
     void setFocusVisible(bool always); // preview: always show the focus indicator
     void hideFor(u32 frames);          // the next render() calls draw nothing: a picture of the game without its UI (live ui/hide)
+    void setSolo(ScreenId screen);     // draws this screen alone (photo mode's panel); kNoScreen = all again
     u32 quadCount() const;             // rectangle count of the last render
     // Editor preview: string table text lengthened by about 40%, accented and bracketed ("[Sett~ ~~]" style) to find text that won't fit
     // translations (pseudo-localization). Rereads the open screens
