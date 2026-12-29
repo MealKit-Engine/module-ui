@@ -568,6 +568,7 @@ void System::setPreviewState(ScreenId screen, i32 node, mkui::State state) { m->
 void System::moveFocus(ScreenId screen, int direction) { m->ui.moveFocus(screen, direction); }
 void System::setFocusVisible(bool always) { m->ui.setFocusVisible(always); }
 void System::hideFor(u32 frames) { m->hiddenFrames = frames; }
+void System::setSolo(ScreenId screen) { m->ui.setSolo(screen); }
 u32 System::quadCount() const { return m->ui.quadCount(); }
 void System::setPseudoText(bool on) {
     if (m->host.pseudo == on) return;
