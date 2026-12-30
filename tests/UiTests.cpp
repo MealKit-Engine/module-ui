@@ -635,6 +635,42 @@ TEST_CASE(ui, ui_text_keys) {
     }
     setProjectRoot(oldRoot);
 }
+
+// "sound" lines: the node's own over the theme's, given once (the frontend plays them), and stand-in texts
+TEST_CASE(ui, ui_sounds) {
+    const std::string oldRoot = projectRoot();
+    const std::string dir = executableDirectory() + "/test_ui_sounds";
+    createDirectories(dir + "/assets/ui");
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/theme.ui", "@format ui 1\nsound press ui_click\n"));
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/menu.ui",
+                             "@format ui 1\nboard menu 1000 500\n  navigation\n"
+                             "  frame play\n    size 100 50\n    button play\n  end\n"
+                             "  frame quit\n    pos 0 100\n    size 100 50\n    button quit\n    sound press ui_back\n  end\nend\n"));
+    setProjectRoot(dir);
+    {
+        const render::Viewport viewport{0, 0, 1000, 500};
+        Input in;
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        const ui::ScreenId screen = sys.open("ui/menu.ui");
+        sys.layout(viewport);
+        TEST_CHECK(sys.info(screen).errors.empty());
+        const auto pressed = [&](const char* node) {
+            sys.press(screen, node);
+            in.beginFrame();
+            sys.update({&in, nullptr}, viewport, 0.02);
+            return sys.sounds().size() == 1 ? sys.sounds()[0].event : std::string();
+        };
+        TEST_CHECK(pressed("play") == "ui_click");
+        TEST_CHECK(pressed("quit") == "ui_back");
+        in.beginFrame();
+        sys.update({&in, nullptr}, viewport, 0.02);
+        TEST_CHECK(sys.sounds().empty());
+        sys.setPseudoText(true);
+        TEST_CHECK(sys.pseudoText());
+    }
+    setProjectRoot(oldRoot);
+}
 #endif
 
 } // namespace
