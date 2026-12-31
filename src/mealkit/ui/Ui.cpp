@@ -532,6 +532,7 @@ const std::vector<SoundCue>& System::sounds() const { return m->ui.sounds(); }
 bool System::wantsMouse() const { return m->ui.wantsMouse(); }
 bool System::wantsFinger(u32 id) const { return m->ui.wantsFinger(id); }
 bool System::wantsKeyboard() const { return m->ui.wantsKeyboard(); }
+bool System::takesConfirm(u32 localPlayer) const { return m->ui.takesConfirm(localPlayer); }
 bool System::wantsKeyboard(u32 localPlayer) const { return m->ui.wantsKeyboard(localPlayer); }
 bool System::editingText(std::string& value, u32& maxLength) const { return m->ui.editingText(value, maxLength); }
 
