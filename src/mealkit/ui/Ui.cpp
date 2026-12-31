@@ -13,6 +13,7 @@
 #include "mealkit/render/Sprites.h"
 #include "mealkit/ui/Document.h"
 
+#include "mkui/Pseudo.h"
 #include "stb_image.h"
 
 #include <algorithm>
@@ -109,34 +110,6 @@ u64 g_atlasUser = 0;
 u32 g_atlasPages[2] = {1, 1}; // written to so far: glyphs, images
 u64 g_nextAtlasUser = 1;
 
-// Pseudo-localization (editor preview): ASCII letters become accented look-alikes, {fields} and <n> span tags stay, about 40% more
-// characters at the end, and brackets show where the text was cut
-void pseudoize(const std::string& in, std::string& out) {
-    // UTF-8 escapes (sources are read in the system code page): a b c d e f g h i j k l m n o p q r s t u v w x y z look-alikes
-    static const char* const kLower[26] = {"\xC3\xA5", "\xC6\x80", "\xC3\xA7", "\xC3\xB0", "\xC3\xA9", "\xC6\x92", "\xC4\x9D", "\xC4\xA5", "\xC3\xAE",
-                                           "\xC4\xB5", "\xC4\xB7", "\xC4\xBC", "m",        "\xC3\xB1", "\xC3\xB6", "\xC3\xBE", "q",        "\xC5\x95",
-                                           "\xC5\xA1", "\xC5\xA3", "\xC3\xBB", "v",        "\xC5\xB5", "x",        "\xC3\xBD", "\xC5\xBE"};
-    static const char* const kUpper[26] = {"\xC3\x85", "B",        "\xC3\x87", "\xC3\x90", "\xC3\x89", "F",        "\xC4\x9C", "\xC4\xA4", "\xC3\x8E",
-                                           "\xC4\xB4", "\xC4\xB6", "\xC4\xBB", "M",        "\xC3\x91", "\xC3\x96", "\xC3\x9E", "Q",        "\xC5\x94",
-                                           "\xC5\xA0", "\xC5\xA2", "\xC3\x9B", "V",        "\xC5\xB4", "X",        "\xC3\x9D", "\xC5\xBD"};
-    out.clear();
-    out += '[';
-    u32 letters = 0;
-    int depth = 0; // inside {field} or <tag>
-    for (size_t i = 0; i < in.size(); ++i) {
-        const char c = in[i];
-        if (c == '{' || c == '<') ++depth;
-        if (depth == 0 && c >= 'a' && c <= 'z') out += kLower[c - 'a'];
-        else if (depth == 0 && c >= 'A' && c <= 'Z') out += kUpper[c - 'A'];
-        else out += c;
-        if (c == '}' || c == '>') depth = depth > 0 ? depth - 1 : 0;
-        if (depth == 0 && (static_cast<unsigned char>(c) & 0xC0) != 0x80 && c != ' ') ++letters; // code points, not bytes
-    }
-    out += ' ';
-    for (u32 i = 0, n = (letters * 2 + 4) / 5; i < n; ++i) out += '~';
-    out += ']';
-}
-
 // Assets, logs, strings and atlases for the runtime
 struct EngineHost final : mkui::Host {
     render::Renderer* renderer = nullptr;
@@ -173,12 +146,12 @@ struct EngineHost final : mkui::Host {
         else MEALKIT_INFO("%s", message.c_str());
     }
     bool pseudo = false;
-    std::string pseudoText;
+    std::string standIn;
     const std::string& text(const std::string& key) override {
         const std::string& t = strings ? strings->get(key) : key;
         if (!pseudo) return t;
-        pseudoize(t, pseudoText);
-        return pseudoText;
+        mkui::pseudoText(t, standIn);
+        return standIn;
     }
     bool actionInputs(const std::string& action, std::string& inputs) override {
         static constexpr const char* kKinds[] = {"Button", "Axis", "Axis2", "Delta", "Delta2"}; // input::ActionKind
@@ -554,6 +527,7 @@ void System::update(const FrameInput* players, u32 count, const render::Viewport
 }
 
 const std::vector<Action>& System::actions() const { return m->ui.actions(); }
+const std::vector<SoundCue>& System::sounds() const { return m->ui.sounds(); }
 bool System::wantsMouse() const { return m->ui.wantsMouse(); }
 bool System::wantsFinger(u32 id) const { return m->ui.wantsFinger(id); }
 bool System::wantsKeyboard() const { return m->ui.wantsKeyboard(); }
