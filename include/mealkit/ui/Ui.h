@@ -45,6 +45,7 @@ namespace mealkit::ui {
 using ScreenId = mkui::ScreenId;
 using mkui::kNoScreen;
 using Action = mkui::Action;
+using SoundCue = mkui::SoundCue;
 using ScreenInfo = mkui::ScreenInfo; // used by the preview panel and checks
 using NodeBox = mkui::NodeBox;
 using TagOptions = mkui::TagOptions; // drawAt: distance scaling and fading, staying at the screen's edge
@@ -115,6 +116,8 @@ public:
     void setPlayer(ScreenId screen, i32 localPlayer, const render::Viewport* part = nullptr);
     // Actions fired this frame (until the next update)
     const std::vector<Action>& actions() const;
+    // Sound events of this frame, from "sound press|focus|change|open|close|refuse <event>" lines in the .ui and the theme. The frontend plays them
+    const std::vector<SoundCue>& sounds() const;
     // The mouse is over the UI / a widget has focus (the game doesn't receive that input)
     bool wantsMouse() const;
     bool wantsFinger(u32 id) const; // one of Input::fingers is on a widget
