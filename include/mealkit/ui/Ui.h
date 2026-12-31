@@ -166,6 +166,9 @@ public:
     Vec2 screenToBoard(ScreenId screen, f32 pixelX, f32 pixelY) const;
     std::vector<NodeBox> boxes(ScreenId screen) const;
     void setDraft(ScreenId screen, const std::string* text); // editor: unsaved .ui text instead of the file (nullptr = the file)
+    // A tool's unsaved text of a file under assets/ui (a screen, a component, the theme), read instead of the file until it is null.
+    // false: it has more mistakes than the file, and what was shown stays
+    bool previewFile(const std::string& assetPath, const std::string* text, std::string& error);
     void setPreviewState(ScreenId screen, i32 node, mkui::State state); // editor: a Document node shows this state (node < 0: none)
     void moveFocus(ScreenId screen, int direction); // editor: one ui.* move (0 up, 1 down, 2 left, 3 right)
     void setFocusVisible(bool always); // preview: always show the focus indicator
@@ -194,7 +197,8 @@ private:
 
 // Live connection ui/ (MkUI Designer takes a running game's real view-model values): GET ui/screens lists open screens with the
 // bound view model type, GET ui/values?screen=ui/menu.ui gives that screen's view model as "path value" pairs (reflect::toText).
-// POST ui/hide (frames=60) keeps the UI off the screen that long. system() may return nullptr (editor not playing: 503)
+// POST ui/hide (frames=60) keeps the UI off the screen that long. Unsaved .ui texts come through
+// assets/preview (live/Server.h addPreview). system() may return nullptr (editor not playing: 503)
 void addLiveService(live::Server& server, std::function<System*()> system);
 
 } // namespace mealkit::ui
