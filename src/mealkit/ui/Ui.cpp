@@ -23,6 +23,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -119,7 +120,15 @@ struct EngineHost final : mkui::Host {
     // Of the file read last: the picture it replaces (platform/Paths.h replacedAssetFile), at whose size decodeImage gives it
     std::string replaced;
 
+    // Texts a tool hasn't saved yet (live connection assets/preview), read instead of the files
+    std::map<std::string, std::string> unsaved;
+
     bool readFile(const std::string& assetPath, std::string& out) override {
+        if (const auto own = unsaved.find(assetPath); own != unsaved.end()) {
+            replaced.clear();
+            out = own->second;
+            return true;
+        }
         const std::string path = findAssetFile(assetPath);
         replaced = replacedAssetFile(assetPath);
         return !path.empty() && readTextFile(path, out);
@@ -584,33 +593,42 @@ bool System::pressAny(const std::string& nodeName) { return m->ui.pressAny(nodeN
 bool System::focusText(ScreenId screen, const std::string& nodeName) { return m->ui.focusText(screen, nodeName); }
 bool System::editingText() const { return m->ui.editingText(); }
 
-// ---------------------------------------------------------------- Live connection ui/
-
-namespace {
-
-std::string queryValue(const std::string& query, const std::string& key) {
-    size_t pos = 0;
-    while (pos <= query.size()) {
-        size_t end = query.find('&', pos);
-        if (end == std::string::npos) end = query.size();
-        const std::string part = query.substr(pos, end - pos);
-        pos = end + 1;
-        const size_t eq = part.find('=');
-        if (eq == std::string::npos || part.substr(0, eq) != key) continue;
-        std::string out;
-        for (size_t i = eq + 1; i < part.size(); ++i) {
-            if (part[i] == '+') out += ' ';
-            else if (part[i] == '%' && i + 2 < part.size()) {
-                out += static_cast<char>(std::strtol(part.substr(i + 1, 2).c_str(), nullptr, 16));
-                i += 2;
-            } else out += part[i];
+bool System::previewFile(const std::string& assetPath, const std::string* text, std::string& error) {
+    std::map<std::string, std::string>& unsaved = m->host.unsaved;
+    const auto shown = unsaved.find(assetPath);
+    if (text ? shown != unsaved.end() && shown->second == *text : shown == unsaved.end()) return true;
+    if (text) {
+        // What a file on disk gets wrong already doesn't stop an edit of it: only more mistakes than that do
+        const auto mistakes = [&](const std::string& of) {
+            std::vector<std::string> errors;
+            mkui::Theme theme;
+            if (assetPath == mkui::kThemeFile) {
+                const std::map<std::string, std::string> before = unsaved;
+                unsaved[assetPath] = of; // what the host reads
+                mkui::loadTheme(theme, m->host, &errors);
+                unsaved = before;
+                return errors;
+            }
+            mkui::loadTheme(theme, m->host);
+            mkui::Document document;
+            mkui::parseDocument(of, assetPath, document, m->host, &theme);
+            return document.errors;
+        };
+        if (const std::vector<std::string> now = mistakes(*text); !now.empty()) {
+            std::string saved;
+            const std::string path = findAssetFile(assetPath);
+            if (path.empty() || !readTextFile(path, saved) || now.size() > mistakes(saved).size()) {
+                error = now.front();
+                return false;
+            }
         }
-        return out;
-    }
-    return {};
+        unsaved[assetPath] = *text;
+    } else unsaved.erase(assetPath);
+    m->ui.reloadTheme(); // the theme and every open screen: a component may be in any of them
+    return true;
 }
 
-} // namespace
+// ---------------------------------------------------------------- Live connection ui/
 
 void addLiveService(live::Server& server, std::function<System*()> system) {
     live::Service s;
@@ -636,7 +654,7 @@ void addLiveService(live::Server& server, std::function<System*()> system) {
             return r;
         }
         if (req.method == "GET" && req.path == "values") {
-            const std::string path = queryValue(req.query, "screen");
+            const std::string path = live::formValue(req.query, "screen");
             for (ScreenId id : ui->screens()) {
                 const reflect::View vm = ui->viewModel(id);
                 if (ui->info(id).path != path || !vm.type) continue;
@@ -653,7 +671,7 @@ void addLiveService(live::Server& server, std::function<System*()> system) {
             return r;
         }
         if (req.method == "POST" && req.path == "hide") {
-            ui->hideFor(static_cast<u32>(std::clamp(std::atoi(queryValue(req.body, "frames").c_str()), 0, 600)));
+            ui->hideFor(static_cast<u32>(std::clamp(std::atoi(live::formValue(req.body, "frames").c_str()), 0, 600)));
             r.body = "{\"ok\":true}";
             return r;
         }
@@ -662,6 +680,12 @@ void addLiveService(live::Server& server, std::function<System*()> system) {
         return r;
     };
     server.addService(std::move(s));
+    server.addPreview({".ui", [system](const std::string& path, const std::string* text, std::string& error) {
+        System* ui = system ? system() : nullptr;
+        if (ui) return ui->previewFile(path, text, error) ? 200 : 400;
+        error = "no game UI (not playing)";
+        return text ? 503 : 200;
+    }});
 }
 
 } // namespace mealkit::ui

@@ -27,6 +27,7 @@
 #include "mealkit/platform/Paths.h"
 #if MEALKIT_TEST_UI
 #include "mealkit/ui/Document.h"
+#include "mealkit/live/Server.h"
 #include "mealkit/ui/Ui.h"
 #include "mealkit/render/Renderer.h" // render::Viewport for layout
 #endif
@@ -336,6 +337,44 @@ TEST_CASE(ui, ui_draft_before_layout) {
     TEST_CHECK(sys.boxes(s).empty() && sys.info(s).focus.empty()); // nothing laid out for the new document yet
     sys.layout({0, 0, 100, 100});
     TEST_CHECK(sys.boxes(s).size() == 1);
+    setProjectRoot(oldRoot);
+}
+#endif
+
+#if MEALKIT_TEST_UI
+
+// A tool's unsaved texts over the live connection: a screen, a component in it and the theme, and back to the files
+TEST_CASE(ui, ui_unsaved_files) {
+    const std::string oldRoot = projectRoot();
+    const std::string dir = executableDirectory() + "/test_ui_unsaved";
+    createDirectories(dir + "/assets/ui/components");
+    const std::string screen = "board d 100 100\n  use part ui/components/c.ui\n  end\nend\n", component = "board c 10 10\n  frame a\n    size 10 10\n  end\nend\n";
+    TEST_CHECK(writeTextFile(dir + "/assets/ui/d.ui", screen) && writeTextFile(dir + "/assets/ui/components/c.ui", component));
+    setProjectRoot(dir);
+    {
+        ui::System sys;
+        sys.init(nullptr, nullptr);
+        live::Server server;
+        live::ServerConfig c;
+        c.kind = "game";
+        c.token = "t";
+        TEST_CHECK(server.start(c));
+        ui::System* playing = nullptr;
+        ui::addLiveService(server, [&playing] { return playing; });
+        const auto post = [&](const std::string& path, const std::string& text) { return server.handle("POST", "/t/assets/preview?session=s&path=" + path, "", text); };
+        const ui::ScreenId s = sys.open("ui/d.ui");
+        const auto nodes = [&] { return sys.layout({0, 0, 100, 100}), sys.boxes(s).size(); };
+        const size_t saved = nodes();
+        TEST_CHECK(post("ui%2Fd.ui", screen).status == 503); // the editor isn't playing
+        playing = &sys;
+        TEST_CHECK(post("ui%2Fcomponents%2Fc.ui", "board c 10 10\n  frame a\n    size 10 10\n  end\n  frame b\n    size 5 5\n  end\nend\n").status == 200 && nodes() == saved + 1);
+        TEST_CHECK(post("ui%2Fd.ui", "board d 100 100\n  frame z\n    size 1 1\n  end\nend\n").status == 200 && nodes() == 2);
+        const live::Response bad = post("ui%2Fd.ui", "board d 100 100\n  nonsense here\nend\n");
+        TEST_CHECK(bad.status == 400 && bad.body.find("d.ui") != std::string::npos && nodes() == 2);
+        TEST_CHECK(post("ui%2Ftheme.ui", "nonsense\n").status == 400 && post("ui%2Ftheme.ui", "color ink #ffffff\n").status == 200);
+        TEST_CHECK(post("ui%2Fd.ui", "").status == 200 && nodes() == saved + 1);
+        TEST_CHECK(post("ui%2Fcomponents%2Fc.ui", "").status == 200 && nodes() == saved);
+    }
     setProjectRoot(oldRoot);
 }
 #endif
