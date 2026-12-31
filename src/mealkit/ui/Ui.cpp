@@ -421,6 +421,7 @@ void System::setImageStreaming(bool on, f32 budgetMs) { m->ui.setImageStreaming(
 void System::preloadImage(const std::string& assetPath) { m->ui.preloadImage(assetPath); }
 void System::preload(const std::string& uiPath) { m->ui.preload(uiPath); }
 u32 System::imagesLoading() const { return m->ui.imagesLoading(); }
+void System::setPicture(const std::string& name, u32 width, u32 height, const u8* rgba) { m->ui.setPicture(name, width, height, rgba); }
 ScreenId System::open(const std::string& uiPath, i32 layer) { return m->ui.open(uiPath, layer); }
 ScreenId System::openWorld(const std::string& uiPath) { return m->ui.openWorld(uiPath); }
 void System::close(ScreenId screen) { m->ui.close(screen); }
