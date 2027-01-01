@@ -157,8 +157,12 @@ public:
         toast(uiPath, seconds, reflect::View{&reflect::typeOf<Vm>(), &viewModel}, layer);
     }
 
-    // The mkui runtime itself, for what has no name here: popups, scrolling to a node, state machines, "local" values, players sharing a
+    // Scrolls the areas around a node until it is in view ("name#k": the k-th of a list). false when the screen has no such node
+    bool scrollTo(ScreenId screen, const std::string& nodeName, bool smooth = true);
+
+    // The mkui runtime itself, for what has no name here: popups, state machines, "local" values, players sharing a
     // display, the access tree, frame statistics (mkui/Ui.h). update() and render() stay this class's.
+    // Not for code that also has to run in the editor on Windows: mealkit.dll exports only this class, not mkui's functions (LNK2019)
     // The renderer draws no world panels (mkui drawPanel) yet
     mkui::System& runtime();
 

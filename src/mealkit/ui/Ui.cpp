@@ -441,6 +441,7 @@ void System::setScreenReader(bool on) {
 void System::setSpeechRate(f32 rate) { mealkit::setSpeechRate(rate); }
 void System::say(const std::string& text, bool now) { m->ui.say(text, now); }
 mkui::System& System::runtime() { return m->ui; }
+bool System::scrollTo(ScreenId screen, const std::string& nodeName, bool smooth) { return m->ui.scrollTo(screen, nodeName, smooth); }
 void System::toast(const std::string& uiPath, f64 seconds, reflect::View viewModel, i32 layer) { m->ui.toast(uiPath, seconds, model(viewModel), layer); }
 void System::setSafeArea(f32 top, f32 right, f32 bottom, f32 left) { m->safe[0] = top, m->safe[1] = right, m->safe[2] = bottom, m->safe[3] = left; }
 void System::setDisplay(f32 dpi, mkui::DeviceClass device) { m->dpi = dpi, m->device = device, m->displaySet = true; }
