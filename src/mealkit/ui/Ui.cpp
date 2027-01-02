@@ -115,6 +115,7 @@ struct EngineHost final : mkui::Host {
     render::Renderer* renderer = nullptr;
     const loc::Strings* strings = nullptr;
     const input::Actions* actions = nullptr; // from the last update: "<action:name>" shows the player's own bindings
+    std::vector<std::string> touchControls; // setTouchControls
     u64 atlasUser = g_nextAtlasUser++;
 
     // Of the file read last: the picture it replaces (platform/Paths.h replacedAssetFile), at whose size decodeImage gives it
@@ -159,6 +160,16 @@ struct EngineHost final : mkui::Host {
         const i32 index = actionIndex(*actions, action);
         if (index < 0) return false;
         const input::Action& a = actions->binding(static_cast<u32>(index));
+        if (!touchControls.empty()) { // the first of the action's gamepad inputs that is on the screen
+            inputs.clear();
+            for (size_t at = 0; at < a.pad.size() && inputs.empty();) {
+                const size_t end = std::min(a.pad.find(' ', at), a.pad.size());
+                const std::string_view name = std::string_view(a.pad).substr(at, end - at);
+                if (std::find(touchControls.begin(), touchControls.end(), name) != touchControls.end()) inputs = "touch." + std::string(name);
+                at = end + 1;
+            }
+            return true;
+        }
         inputs = mkui::bindingInputs(kKinds[static_cast<size_t>(a.kind)], a.keys, a.mouse, a.pad, actions->lastDevice() == input::Device::Gamepad);
         return true;
     }
@@ -432,6 +443,7 @@ void System::setScale(f32 uiScale) { m->ui.setScale(uiScale); }
 f32 System::scale() const { return m->ui.scale(); }
 void System::setTextScale(f32 scale) { m->ui.setTextScale(scale); }
 void System::setReducedMotion(bool on) { m->ui.setReducedMotion(on); }
+void System::setTouchControls(std::vector<std::string> names) { m->host.touchControls = std::move(names); }
 void System::setHighContrast(bool on) { m->ui.setHighContrast(on); }
 void System::setScreenReader(bool on) {
     if (m->reads && !on) stopSpeaking();

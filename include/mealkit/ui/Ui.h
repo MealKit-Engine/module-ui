@@ -36,7 +36,8 @@ class Actions;
 //   UI doesn't modify simulation state. Only input widgets (toggles/sliders/selects) write values to their own view model fields and fire actions.
 //   Coordinates are logical units of the board (reference 1920×1080), scale = min(width/board width, height/board height) × UI scale.
 //   Rereads when files (.ui, theme, fonts, images) change. Controls are the mouse plus input actions ui.up/down/left/right/confirm/back (keyboard/gamepad),
-//   and ui.pick if the project has it (picks a "drag" node up that is a button too). "<action:jump>" in a text shows the player's binding for the device in use.
+//   and ui.pick if the project has it (picks a "drag" node up that is a button too). "<action:jump>" in a text shows the player's binding for the device in use
+//   (theme lines "prompt pad.A <picture or text>", "prompt touch.A <text>" for on-screen controls say how), and "Jump (<action:jump>)" is "Jump" when it has none there.
 //   Text input (textInput) writes keyboard-typed text (Input::text) into a string field and fires an action on Enter (the game doesn't receive the keyboard while typing).
 //   It has a caret, a selection, the clipboard and undo; Tab goes to the next widget. Optional actions: ui.pick, ui.stick (an Axis2, for
 //   "radialPick" wheels). Numbers, dates and plurals in texts ("{gold:n}") follow the string table's language.
@@ -106,6 +107,9 @@ public:
     // nodes keep out of both. The game sets them (the platform layer doesn't ask the device yet)
     void setSafeArea(f32 top, f32 right, f32 bottom, f32 left);
     void setSafeMargin(f32 share);
+    // The on-screen controls a finger can use now, by their gamepad names ("A", "LeftStick"); empty: none. While there are some, "<action:jump>"
+    // in a text shows "touch.A" and not the key or the gamepad's button. game::TouchControls says so
+    void setTouchControls(std::vector<std::string> names);
     // What "at dpi", "at width", "at height" and "at device" lines look at. Without this call it is what the window reports (Input::dpi, Input::device);
     // a game in a headset or on a television it knows of says so here
     void setDisplay(f32 dpi, mkui::DeviceClass device);
